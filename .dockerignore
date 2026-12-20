@@ -1,0 +1,4 @@
+# No source code or submissions need to enter the image build context.
+**
+!Dockerfile
+!.dockerignore

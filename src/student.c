@@ -1,0 +1,136 @@
+#define _POSIX_C_SOURCE 200809L
+#include "lab.h"
+#include <errno.h>
+#include <fcntl.h>
+#include <limits.h>
+#include <signal.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/resource.h>
+#include <sys/wait.h>
+#include <time.h>
+#include <unistd.h>
+
+/* Implement all marked TODO regions. Provided functions and signatures are fixed. */
+int queue_init(Queue *q,size_t capacity){
+/* STUDENT_BEGIN queue_init */
+    /* TODO: implement queue_init. See lab.h and README.md. */
+    (void)q; (void)capacity; return -1;
+/* STUDENT_END queue_init */
+}
+int queue_push(Queue *q,const Record *r){
+/* STUDENT_BEGIN queue_push */
+    /* TODO: implement queue_push. See lab.h and README.md. */
+    (void)q; (void)r; return 0;
+/* STUDENT_END queue_push */
+}
+int queue_pop(Queue *q,Record *r){
+/* STUDENT_BEGIN queue_pop */
+    /* TODO: implement queue_pop. See lab.h and README.md. */
+    (void)q; (void)r; return 0;
+/* STUDENT_END queue_pop */
+}
+void queue_close(Queue *q){
+/* STUDENT_BEGIN queue_close */
+    /* TODO: implement queue_close. See lab.h and README.md. */
+    (void)q;
+/* STUDENT_END queue_close */
+}
+void queue_destroy(Queue *q){
+/* STUDENT_BEGIN queue_destroy */
+    /* TODO: implement queue_destroy. See lab.h and README.md. */
+    (void)q;
+/* STUDENT_END queue_destroy */
+}
+int engine_init(Engine *e,Clock clock,void *arg){
+/* STUDENT_BEGIN engine_init */
+    /* TODO: implement engine_init. See lab.h and README.md. */
+    (void)e; (void)clock; (void)arg; return -1;
+/* STUDENT_END engine_init */
+}
+/* Caller holds the corresponding server lock. */
+static int rule_update(Rule *r,unsigned k,int64_t t){
+/* STUDENT_BEGIN rule_update */
+    /* TODO: implement rule_update. See lab.h and README.md. */
+    (void)r; (void)k; (void)t; return 0;
+/* STUDENT_END rule_update */
+}
+void engine_process(Engine *e,const Record *r){
+/* STUDENT_BEGIN engine_process */
+    /* TODO: implement engine_process. See lab.h and README.md. */
+    (void)e; (void)r; (void)rule_update;
+/* STUDENT_END engine_process */
+}
+void engine_destroy(Engine *e){
+/* STUDENT_BEGIN engine_destroy */
+    /* TODO: implement engine_destroy. See lab.h and README.md. */
+    (void)e;
+/* STUDENT_END engine_destroy */
+}
+/* Fixed-size events are small enough for an atomic blocking pipe write.
+ * The reader must still tolerate arbitrary short reads and EINTR. */
+_Static_assert(sizeof(Alert) <= PIPE_BUF, "Alert must fit in PIPE_BUF");
+static int audit_read_loop(int fd) {
+/* STUDENT_BEGIN audit_read_loop */
+    /* TODO: implement audit_read_loop. See lab.h and README.md. */
+    (void)fd; return 1;
+/* STUDENT_END audit_read_loop */
+}
+int audit_start(Audit *a) {
+/* STUDENT_BEGIN audit_start */
+    /* TODO: implement audit_start. See lab.h and README.md. */
+    (void)a; (void)audit_read_loop; return -1;
+/* STUDENT_END audit_start */
+}
+int audit_send(Audit *a, const Alert *event) {
+/* STUDENT_BEGIN audit_send */
+    /* TODO: implement audit_send. See lab.h and README.md. */
+    (void)a; (void)event; return -1;
+/* STUDENT_END audit_send */
+}
+int audit_finish(Audit *a) {
+/* STUDENT_BEGIN audit_finish */
+    /* TODO: implement audit_finish. See lab.h and README.md. */
+    (void)a; return -1;
+/* STUDENT_END audit_finish */
+}
+void *worker(void *p){
+/* STUDENT_BEGIN worker */
+    /* TODO: implement worker. See lab.h and README.md. */
+    (void)p; return NULL;
+/* STUDENT_END worker */
+}
+int children_spawn(Children *c,int n,int port,int records,unsigned delay,unsigned seed){
+/* STUDENT_BEGIN children_spawn */
+    /* TODO: implement children_spawn. See lab.h and README.md. */
+    (void)c; (void)n; (void)port; (void)records; (void)delay; (void)seed; return -1;
+/* STUDENT_END children_spawn */
+}
+void children_poll(Children *c){
+/* STUDENT_BEGIN children_poll */
+    /* TODO: implement children_poll. See lab.h and README.md. */
+    (void)c;
+/* STUDENT_END children_poll */
+}
+void children_stop(Children *c){
+/* STUDENT_BEGIN children_stop */
+    /* TODO: implement children_stop. See lab.h and README.md. */
+    (void)c;
+/* STUDENT_END children_stop */
+}
+void children_join(Children *c){
+/* STUDENT_BEGIN children_join */
+    /* TODO: implement children_join. See lab.h and README.md. */
+    (void)c;
+/* STUDENT_END children_join */
+}
+/* Provided callback adapter; queue_push copies the temporary input record. */
+static int on_record(void *p,const Record *r){return queue_push(p,r);}
+int run_project(int n,int workers,size_t capacity,int records,unsigned delay,unsigned seed,unsigned work_us){
+/* STUDENT_BEGIN run_project */
+    /* TODO: implement run_project. See lab.h and README.md. */
+    (void)n; (void)workers; (void)capacity; (void)records; (void)delay; (void)seed; (void)work_us; (void)on_record;
+    fprintf(stderr,"TODO: implement run_project\n"); return 1;
+/* STUDENT_END run_project */
+}

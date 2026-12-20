@@ -1,0 +1,16 @@
+services:
+  oslab:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: os-project-student:ubuntu24.04
+    pull_policy: never # Build locally or load the instructor-provided image first.
+    working_dir: /workspace
+    volumes:
+      - type: bind
+        source: .
+        target: /workspace
+    init: true
+    stdin_open: true
+    tty: true
+    # No published ports: collector and generators share container localhost.
