@@ -12,125 +12,248 @@
 #include <time.h>
 #include <unistd.h>
 
-/* Implement all marked TODO regions. Provided functions and signatures are fixed. */
-int queue_init(Queue *q,size_t capacity){
-/* STUDENT_BEGIN queue_init */
-    /* TODO: implement queue_init. See lab.h and README.md. */
-    (void)q; (void)capacity; return -1;
-/* STUDENT_END queue_init */
+/* Implement all marked TODO regions. Provided functions and signatures are
+ * fixed. */
+int queue_init(Queue *q, size_t capacity) {
+  /* STUDENT_BEGIN queue_init */
+  /* TODO: implement queue_init. See lab.h and README.md. */
+  memset(q, 0, sizeof *q);
+  q->capacity =capacity;
+  if(pthread_mutex_init(&q->lock, NULL) != 0){
+    return -1;
+  }
+  if (pthread_cond_init(&q->not_empty, NULL) != 0)
+  {
+    pthread_mutex_destroy(&q->lock);
+    return -1;
+  }
+  if ( pthread_cond_init(&q->not_full, NULL) != 0)
+  {     
+    pthread_mutex_destroy(&q->lock);
+    pthread_cond_destroy(&q->not_empty);
+    return -1;
+  }
+  
+  if((q->items[0] = malloc(sizeof(Record) * capacity)) == NULL){
+    pthread_mutex_destroy(&q->lock);
+    pthread_cond_destroy(&q->not_empty);
+    pthread_cond_destroy(&q->not_full);
+    return -1;
+  }
+  if ((q->items[1] = malloc(sizeof(Record) * capacity)) == NULL)
+  {
+    pthread_mutex_destroy(&q->lock);
+    pthread_cond_destroy(&q->not_empty);
+    pthread_cond_destroy(&q->not_full);
+    free(q->items[0]);
+    return -1;
+  }
+  return 0;
+  
+  /* STUDENT_END queue_init */
 }
-int queue_push(Queue *q,const Record *r){
-/* STUDENT_BEGIN queue_push */
-    /* TODO: implement queue_push. See lab.h and README.md. */
-    (void)q; (void)r; return 0;
-/* STUDENT_END queue_push */
+int queue_push(Queue *q, const Record *r) {
+  /* STUDENT_BEGIN queue_push */
+  /* TODO: implement queue_push. See lab.h and README.md. */
+  int i = (strcmp(r->severity, "ERROR") == 0 || strcmp(r->severity, "WARN") == 0) ? 1: 0;
+  pthread_mutex_lock(&q->lock);
+  while (q->count == q->capacity && !q->closed)
+  {
+    pthread_cond_wait(&q->not_full, &q->lock);
+  }
+  if(q->closed){
+    pthread_mutex_unlock(&q->lock);
+    return 0;
+  }
+  size_t idx = (q->head[i] + q->lane_count[i]) % q->capacity;
+  q->items[i][idx] = *r;
+  q->count++;
+  q->lane_count[i]++;
+  q->accepted++;
+  if(q->count > q->peak){
+    q->peak = q->count;
+  }
+  pthread_cond_signal(&q->not_empty);
+  pthread_mutex_unlock(&q->lock);
+  return 1;  
+  /* STUDENT_END queue_push */
 }
-int queue_pop(Queue *q,Record *r){
-/* STUDENT_BEGIN queue_pop */
-    /* TODO: implement queue_pop. See lab.h and README.md. */
-    (void)q; (void)r; return 0;
-/* STUDENT_END queue_pop */
+int queue_pop(Queue *q, Record *r) {
+  /* STUDENT_BEGIN queue_pop */
+  /* TODO: implement queue_pop. See lab.h and README.md. */
+  pthread_mutex_lock(&q->lock);
+  while (q->count == 0 && !q->closed)
+  {
+    pthread_cond_wait(&q->not_empty, &q->lock);
+  }
+  if(q->closed && q->count==0){
+    pthread_mutex_unlock(&q->lock);
+    return 0;
+  }
+  int i;
+  if(q->lane_count[0] == 0){
+    i = 1;
+    q->high_streak = 0;
+  }else if(q->lane_count[1] == 0){
+    i = 0;
+    q->high_streak = 0;
+  }else if (q->high_streak < 3){
+      i = 1;
+      q->high_streak++;
+  }else {
+      i = 0;
+      q->high_streak = 0;
+  }
+  size_t idx = q->head[i];
+  *r = q->items[i][idx];
+  q->head[i] = (idx + 1) % (q->capacity);
+  q->count--;
+  q->lane_count[i]--;
+
+  pthread_cond_signal(&q->not_full);
+  pthread_mutex_unlock(&q->lock);
+  return 1;  
+  /* STUDENT_END queue_pop */
 }
-void queue_close(Queue *q){
-/* STUDENT_BEGIN queue_close */
-    /* TODO: implement queue_close. See lab.h and README.md. */
-    (void)q;
-/* STUDENT_END queue_close */
+void queue_close(Queue *q) {
+  /* STUDENT_BEGIN queue_close */
+  /* TODO: implement queue_close. See lab.h and README.md. */
+  pthread_mutex_unlock(&q->lock);
+  q->closed = 1;
+  pthread_cond_broadcast(&q->not_empty);
+  pthread_cond_broadcast(&q->not_full);
+  /* STUDENT_END queue_close */
 }
-void queue_destroy(Queue *q){
-/* STUDENT_BEGIN queue_destroy */
-    /* TODO: implement queue_destroy. See lab.h and README.md. */
-    (void)q;
-/* STUDENT_END queue_destroy */
+void queue_destroy(Queue *q) {
+  /* STUDENT_BEGIN queue_destroy */
+  /* TODO: implement queue_destroy. See lab.h and README.md. */
+  free(q->items[0]);
+  free(q->items[1]);
+  pthread_mutex_destroy(&q->lock);
+  pthread_cond_destroy(&q->not_empty);
+  pthread_cond_destroy(&q->not_full);
+
+  /* STUDENT_END queue_destroy */
 }
-int engine_init(Engine *e,Clock clock,void *arg){
-/* STUDENT_BEGIN engine_init */
-    /* TODO: implement engine_init. See lab.h and README.md. */
-    (void)e; (void)clock; (void)arg; return -1;
-/* STUDENT_END engine_init */
+int engine_init(Engine *e, Clock clock, void *arg) {
+  /* STUDENT_BEGIN engine_init */
+  /* TODO: implement engine_init. See lab.h and README.md. */
+  (void)e;
+  (void)clock;
+  (void)arg;
+  return -1;
+  /* STUDENT_END engine_init */
 }
 /* Caller holds the corresponding server lock. */
-static int rule_update(Rule *r,unsigned k,int64_t t){
-/* STUDENT_BEGIN rule_update */
-    /* TODO: implement rule_update. See lab.h and README.md. */
-    (void)r; (void)k; (void)t; return 0;
-/* STUDENT_END rule_update */
+static int rule_update(Rule *r, unsigned k, int64_t t) {
+  /* STUDENT_BEGIN rule_update */
+  /* TODO: implement rule_update. See lab.h and README.md. */
+  (void)r;
+  (void)k;
+  (void)t;
+  return 0;
+  /* STUDENT_END rule_update */
 }
-void engine_process(Engine *e,const Record *r){
-/* STUDENT_BEGIN engine_process */
-    /* TODO: implement engine_process. See lab.h and README.md. */
-    (void)e; (void)r; (void)rule_update;
-/* STUDENT_END engine_process */
+void engine_process(Engine *e, const Record *r) {
+  /* STUDENT_BEGIN engine_process */
+  /* TODO: implement engine_process. See lab.h and README.md. */
+  (void)e;
+  (void)r;
+  (void)rule_update;
+  /* STUDENT_END engine_process */
 }
-void engine_destroy(Engine *e){
-/* STUDENT_BEGIN engine_destroy */
-    /* TODO: implement engine_destroy. See lab.h and README.md. */
-    (void)e;
-/* STUDENT_END engine_destroy */
+void engine_destroy(Engine *e) {
+  /* STUDENT_BEGIN engine_destroy */
+  /* TODO: implement engine_destroy. See lab.h and README.md. */
+  (void)e;
+  /* STUDENT_END engine_destroy */
 }
 /* Fixed-size events are small enough for an atomic blocking pipe write.
  * The reader must still tolerate arbitrary short reads and EINTR. */
 _Static_assert(sizeof(Alert) <= PIPE_BUF, "Alert must fit in PIPE_BUF");
 static int audit_read_loop(int fd) {
-/* STUDENT_BEGIN audit_read_loop */
-    /* TODO: implement audit_read_loop. See lab.h and README.md. */
-    (void)fd; return 1;
-/* STUDENT_END audit_read_loop */
+  /* STUDENT_BEGIN audit_read_loop */
+  /* TODO: implement audit_read_loop. See lab.h and README.md. */
+  (void)fd;
+  return 1;
+  /* STUDENT_END audit_read_loop */
 }
 int audit_start(Audit *a) {
-/* STUDENT_BEGIN audit_start */
-    /* TODO: implement audit_start. See lab.h and README.md. */
-    (void)a; (void)audit_read_loop; return -1;
-/* STUDENT_END audit_start */
+  /* STUDENT_BEGIN audit_start */
+  /* TODO: implement audit_start. See lab.h and README.md. */
+  (void)a;
+  (void)audit_read_loop;
+  return -1;
+  /* STUDENT_END audit_start */
 }
 int audit_send(Audit *a, const Alert *event) {
-/* STUDENT_BEGIN audit_send */
-    /* TODO: implement audit_send. See lab.h and README.md. */
-    (void)a; (void)event; return -1;
-/* STUDENT_END audit_send */
+  /* STUDENT_BEGIN audit_send */
+  /* TODO: implement audit_send. See lab.h and README.md. */
+  (void)a;
+  (void)event;
+  return -1;
+  /* STUDENT_END audit_send */
 }
 int audit_finish(Audit *a) {
-/* STUDENT_BEGIN audit_finish */
-    /* TODO: implement audit_finish. See lab.h and README.md. */
-    (void)a; return -1;
-/* STUDENT_END audit_finish */
+  /* STUDENT_BEGIN audit_finish */
+  /* TODO: implement audit_finish. See lab.h and README.md. */
+  (void)a;
+  return -1;
+  /* STUDENT_END audit_finish */
 }
-void *worker(void *p){
-/* STUDENT_BEGIN worker */
-    /* TODO: implement worker. See lab.h and README.md. */
-    (void)p; return NULL;
-/* STUDENT_END worker */
+void *worker(void *p) {
+  /* STUDENT_BEGIN worker */
+  /* TODO: implement worker. See lab.h and README.md. */
+  (void)p;
+  return NULL;
+  /* STUDENT_END worker */
 }
-int children_spawn(Children *c,int n,int port,int records,unsigned delay,unsigned seed){
-/* STUDENT_BEGIN children_spawn */
-    /* TODO: implement children_spawn. See lab.h and README.md. */
-    (void)c; (void)n; (void)port; (void)records; (void)delay; (void)seed; return -1;
-/* STUDENT_END children_spawn */
+int children_spawn(Children *c, int n, int port, int records, unsigned delay,
+                   unsigned seed) {
+  /* STUDENT_BEGIN children_spawn */
+  /* TODO: implement children_spawn. See lab.h and README.md. */
+  (void)c;
+  (void)n;
+  (void)port;
+  (void)records;
+  (void)delay;
+  (void)seed;
+  return -1;
+  /* STUDENT_END children_spawn */
 }
-void children_poll(Children *c){
-/* STUDENT_BEGIN children_poll */
-    /* TODO: implement children_poll. See lab.h and README.md. */
-    (void)c;
-/* STUDENT_END children_poll */
+void children_poll(Children *c) {
+  /* STUDENT_BEGIN children_poll */
+  /* TODO: implement children_poll. See lab.h and README.md. */
+  (void)c;
+  /* STUDENT_END children_poll */
 }
-void children_stop(Children *c){
-/* STUDENT_BEGIN children_stop */
-    /* TODO: implement children_stop. See lab.h and README.md. */
-    (void)c;
-/* STUDENT_END children_stop */
+void children_stop(Children *c) {
+  /* STUDENT_BEGIN children_stop */
+  /* TODO: implement children_stop. See lab.h and README.md. */
+  (void)c;
+  /* STUDENT_END children_stop */
 }
-void children_join(Children *c){
-/* STUDENT_BEGIN children_join */
-    /* TODO: implement children_join. See lab.h and README.md. */
-    (void)c;
-/* STUDENT_END children_join */
+void children_join(Children *c) {
+  /* STUDENT_BEGIN children_join */
+  /* TODO: implement children_join. See lab.h and README.md. */
+  (void)c;
+  /* STUDENT_END children_join */
 }
 /* Provided callback adapter; queue_push copies the temporary input record. */
-static int on_record(void *p,const Record *r){return queue_push(p,r);}
-int run_project(int n,int workers,size_t capacity,int records,unsigned delay,unsigned seed,unsigned work_us){
-/* STUDENT_BEGIN run_project */
-    /* TODO: implement run_project. See lab.h and README.md. */
-    (void)n; (void)workers; (void)capacity; (void)records; (void)delay; (void)seed; (void)work_us; (void)on_record;
-    fprintf(stderr,"TODO: implement run_project\n"); return 1;
-/* STUDENT_END run_project */
+static int on_record(void *p, const Record *r) { return queue_push(p, r); }
+int run_project(int n, int workers, size_t capacity, int records,
+                unsigned delay, unsigned seed, unsigned work_us) {
+  /* STUDENT_BEGIN run_project */
+  /* TODO: implement run_project. See lab.h and README.md. */
+  (void)n;
+  (void)workers;
+  (void)capacity;
+  (void)records;
+  (void)delay;
+  (void)seed;
+  (void)work_us;
+  (void)on_record;
+  fprintf(stderr, "TODO: implement run_project\n");
+  return 1;
+  /* STUDENT_END run_project */
 }
