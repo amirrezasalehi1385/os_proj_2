@@ -16,7 +16,6 @@
  * fixed. */
 int queue_init(Queue *q, size_t capacity) {
   /* STUDENT_BEGIN queue_init */
-  /* TODO: implement queue_init. See lab.h and README.md. */
   memset(q, 0, sizeof *q);
   q->capacity =capacity;
   if(pthread_mutex_init(&q->lock, NULL) != 0){
@@ -54,7 +53,6 @@ int queue_init(Queue *q, size_t capacity) {
 }
 int queue_push(Queue *q, const Record *r) {
   /* STUDENT_BEGIN queue_push */
-  /* TODO: implement queue_push. See lab.h and README.md. */
   int i = (strcmp(r->severity, "ERROR") == 0 || strcmp(r->severity, "WARN") == 0) ? 1: 0;
   pthread_mutex_lock(&q->lock);
   while (q->count == q->capacity && !q->closed)
@@ -80,7 +78,6 @@ int queue_push(Queue *q, const Record *r) {
 }
 int queue_pop(Queue *q, Record *r) {
   /* STUDENT_BEGIN queue_pop */
-  /* TODO: implement queue_pop. See lab.h and README.md. */
   pthread_mutex_lock(&q->lock);
   while (q->count == 0 && !q->closed)
   {
@@ -117,7 +114,6 @@ int queue_pop(Queue *q, Record *r) {
 }
 void queue_close(Queue *q) {
   /* STUDENT_BEGIN queue_close */
-  /* TODO: implement queue_close. See lab.h and README.md. */
   pthread_mutex_unlock(&q->lock);
   q->closed = 1;
   pthread_cond_broadcast(&q->not_empty);
@@ -126,7 +122,6 @@ void queue_close(Queue *q) {
 }
 void queue_destroy(Queue *q) {
   /* STUDENT_BEGIN queue_destroy */
-  /* TODO: implement queue_destroy. See lab.h and README.md. */
   free(q->items[0]);
   free(q->items[1]);
   pthread_mutex_destroy(&q->lock);
@@ -138,10 +133,21 @@ void queue_destroy(Queue *q) {
 int engine_init(Engine *e, Clock clock, void *arg) {
   /* STUDENT_BEGIN engine_init */
   /* TODO: implement engine_init. See lab.h and README.md. */
-  (void)e;
-  (void)clock;
-  (void)arg;
-  return -1;
+  memset(e, 0, sizeof * e);
+  e->clock = clock ? clock: monotonic_ns;
+  e->clock_arg = arg;
+  for (int i = 0; i < MAX_SERVERS; i++)
+  {
+    if(pthread_mutex_init(&e->lock[i], NULL) != 0){
+      for (int j = 0; j < i; j++)
+      {
+        pthread_mutex_destroy(&e->lock[j]);
+      }
+      return -1;
+    }
+  }
+  
+  return 1;
   /* STUDENT_END engine_init */
 }
 /* Caller holds the corresponding server lock. */
@@ -165,7 +171,10 @@ void engine_process(Engine *e, const Record *r) {
 void engine_destroy(Engine *e) {
   /* STUDENT_BEGIN engine_destroy */
   /* TODO: implement engine_destroy. See lab.h and README.md. */
-  (void)e;
+  for (int i = 0; i < MAX_SERVERS; i++)
+  {
+    pthread_mutex_destroy(&e->lock[i]);
+  }
   /* STUDENT_END engine_destroy */
 }
 /* Fixed-size events are small enough for an atomic blocking pipe write.
