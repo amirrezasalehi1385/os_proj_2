@@ -243,34 +243,153 @@ void engine_destroy(Engine *e) {
  * The reader must still tolerate arbitrary short reads and EINTR. */
 _Static_assert(sizeof(Alert) <= PIPE_BUF, "Alert must fit in PIPE_BUF");
 static int audit_read_loop(int fd) {
-  /* STUDENT_BEGIN audit_read_loop */
-  /* TODO: implement audit_read_loop. See lab.h and README.md. */
-  (void)fd;
-  return 1;
-  /* STUDENT_END audit_read_loop */
+    /* STUDENT_BEGIN audit_read_loop */
+
+    Alert msg;
+    size_t got = 0;
+
+    for (;;) {
+        ssize_t n = read(fd, (char *)&msg + got, sizeof(msg) - got);
+
+        if (n > 0) {
+            got += n;
+
+            if (got == sizeof(msg)) {
+
+                if (msg.server < 1 || msg.server > MAX_SERVERS ||
+                    (msg.rule != 0 && msg.rule != 1)) {
+                    return 1;
+                }
+
+                const char *name = msg.rule == 0 ? "ERROR" : "LOGIN";
+
+                if (printf("ALERT server=%d rule=%s time_ns=%lld\n",
+                           msg.server, name, (long long)msg.time_ns) < 0) {
+                    return 1;
+                }
+
+                if (fflush(stdout) == EOF) {
+                    return 1;
+                }
+
+                got = 0;
+            }
+        }
+        else if (n == 0) {
+            return got == 0 ? 0 : 1;
+        }
+        else {
+            if (errno == EINTR) {
+                continue;
+            }
+
+            return 1;
+        }
+    }
+
+    /* STUDENT_END audit_read_loop */
 }
 int audit_start(Audit *a) {
-  /* STUDENT_BEGIN audit_start */
-  /* TODO: implement audit_start. See lab.h and README.md. */
-  (void)a;
-  (void)audit_read_loop;
-  return -1;
-  /* STUDENT_END audit_start */
+    /* STUDENT_BEGIN audit_start */
+
+    int fd[2];
+
+    if (pipe(fd) == -1) {
+        return -1;
+    }
+
+    if (fcntl(fd[0], F_SETFD, FD_CLOEXEC) == -1 ||
+        fcntl(fd[1], F_SETFD, FD_CLOEXEC) == -1) {
+        close(fd[0]);
+        close(fd[1]);
+        return -1;
+    }
+
+    pid_t pid = fork();
+
+    if (pid < 0) {
+        close(fd[0]);
+        close(fd[1]);
+        return -1;
+    }
+
+    if (pid == 0) {
+        sigset_t set;
+        sigemptyset(&set);
+        sigaddset(&set, SIGINT);
+        sigaddset(&set, SIGTERM);
+
+        if (sigprocmask(SIG_BLOCK, &set, NULL) == -1) {
+            _exit(1);
+        }
+
+        close(fd[1]);
+
+        int result = audit_read_loop(fd[0]);
+
+        close(fd[0]);
+
+        _exit(result == 0 ? 0 : 1);
+    }
+
+    close(fd[0]);
+
+    a->fd = fd[1];
+    a->pid = pid;
+    atomic_store(&a->failed, 0);
+
+    return 0;
+
+    /* STUDENT_END audit_start */
 }
 int audit_send(Audit *a, const Alert *event) {
-  /* STUDENT_BEGIN audit_send */
-  /* TODO: implement audit_send. See lab.h and README.md. */
-  (void)a;
-  (void)event;
-  return -1;
-  /* STUDENT_END audit_send */
+    /* STUDENT_BEGIN audit_send */
+
+    ssize_t n;
+
+    do {
+        n = write(a->fd, event, sizeof(*event));
+    } while (n == -1 && errno == EINTR);
+
+    if (n != sizeof(*event)) {
+        atomic_store(&a->failed, 1);
+        return -1;
+    }
+
+    return 0;
+
+    /* STUDENT_END audit_send */
 }
 int audit_finish(Audit *a) {
-  /* STUDENT_BEGIN audit_finish */
-  /* TODO: implement audit_finish. See lab.h and README.md. */
-  (void)a;
-  return -1;
-  /* STUDENT_END audit_finish */
+    /* STUDENT_BEGIN audit_finish */
+
+    close(a->fd);
+    a->fd = -1;
+
+    int status;
+    pid_t w;
+
+    do {
+        w = waitpid(a->pid, &status, 0);
+    } while (w == -1 && errno == EINTR);
+
+    if (w == -1) {
+        return -1;
+    }
+
+    a->pid = 0;
+
+    if (!WIFEXITED(status) || WEXITSTATUS(status) != 0) {
+        return -1;
+    }
+
+    if (atomic_load(&a->failed) != 0) {
+        return -1;
+    }
+
+    return 0;
+
+    /* STUDENT_END audit_finish */
 }
 void *worker(void *p) {
   /* STUDENT_BEGIN worker */
@@ -419,7 +538,12 @@ static int on_record(void *p, const Record *r) { return queue_push(p, r); }
 int run_project(int n, int workers, size_t capacity, int records,
                 unsigned delay, unsigned seed, unsigned work_us) {
   /* STUDENT_BEGIN run_project */
-  /* TODO: implement run_project. See lab.h and README.md. */
+      sigset_t s;
+  sigemptyset(&s);
+  sigaddset(&s, SIGINT);
+  sigaddset(&s, SIGTERM);
+  sigprocmask(SIG_UNBLOCK, &s, NULL);  
+  
   (void)n;
   (void)workers;
   (void)capacity;
