@@ -11,7 +11,7 @@
 #include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
-
+#include <math.h>
 /* Implement all marked TODO regions. Provided functions and signatures are
  * fixed. */
 int queue_init(Queue *q, size_t capacity) {
@@ -113,12 +113,14 @@ int queue_pop(Queue *q, Record *r) {
   /* STUDENT_END queue_pop */
 }
 void queue_close(Queue *q) {
-  /* STUDENT_BEGIN queue_close */
-  pthread_mutex_unlock(&q->lock);
-  q->closed = 1;
-  pthread_cond_broadcast(&q->not_empty);
-  pthread_cond_broadcast(&q->not_full);
-  /* STUDENT_END queue_close */
+    pthread_mutex_lock(&q->lock);
+
+    q->closed = 1;
+
+    pthread_cond_broadcast(&q->not_empty);
+    pthread_cond_broadcast(&q->not_full);
+
+    pthread_mutex_unlock(&q->lock);
 }
 void queue_destroy(Queue *q) {
   /* STUDENT_BEGIN queue_destroy */
@@ -152,20 +154,87 @@ int engine_init(Engine *e, Clock clock, void *arg) {
 }
 /* Caller holds the corresponding server lock. */
 static int rule_update(Rule *r, unsigned k, int64_t t) {
-  /* STUDENT_BEGIN rule_update */
-  /* TODO: implement rule_update. See lab.h and README.md. */
-  (void)r;
-  (void)k;
-  (void)t;
-  return 0;
-  /* STUDENT_END rule_update */
+    if (r->count < k) {
+        r->recent[r->count] = t;
+        r->count++;
+    }else if (r->count == k) {
+        for (unsigned i = 0; i < k - 1; i++) {
+            r->recent[i] = r->recent[i + 1];
+        }
+        r->recent[k - 1] = t;
+    }
+    if (r->count < k)
+    {
+      return 0;
+    }
+    
+    if (r->recent[k - 1] - r->recent[0] < 10 * NS) {
+            if (r->has_alert == 0 || t - r->last_alert >= 60 * NS) {
+                r->alerts++;
+                r->last_alert = t;
+                r->has_alert = 1;
+                return 1;
+            }
+            else {
+                r->suppressed++;
+                return 0;
+            }
+      }
+      return 0;
 }
 void engine_process(Engine *e, const Record *r) {
   /* STUDENT_BEGIN engine_process */
   /* TODO: implement engine_process. See lab.h and README.md. */
-  (void)e;
-  (void)r;
-  (void)rule_update;
+  if (r->server > MAX_SERVERS || r->server < 1)
+  {
+    return;
+  }
+  
+  int server = r->server - 1;
+  Stats *stats = &e->server[server];
+  int notif = 0;
+  pthread_mutex_lock(&e->lock[server]);
+  int64_t t = e->clock(e->clock_arg);
+  stats->total++;
+  Alert alert;
+  alert.server = r->server;
+  alert.time_ns = t;
+  if (strcmp(r->severity, "ERROR") == 0){
+    if (rule_update(&stats->rules[0], 5, t) == 1)
+    {
+      notif = 1;
+      alert.rule = 0;
+    }
+    stats->errors++;
+  }
+  if (strcmp(r->severity, "WARN") == 0) {
+    stats->warns++;
+  }
+  if (strcmp(r->severity , "WARN") == 0 && strcmp(r->service, "auth")==0 && strcmp(r->message, "Login failed") == 0){
+    if (rule_update(&stats->rules[1], 3, t) == 1)
+    {
+      notif = 1;
+      alert.rule = 1;
+    }
+  }
+  pthread_mutex_unlock(&e->lock[server]);  
+
+  if (notif)
+  {
+    if (e->audit != NULL)
+    {
+      audit_send(e->audit, &alert);
+    }else {
+      if (alert.rule == 0)
+      {
+        printf("ALERT server=%d rule=ERROR time_ns=%d\n", r->server, alert.time_ns);
+      }else {
+        printf("ALERT server=%d rule=LOGIN time_ns=%lld\n", r->server, alert.time_ns);
+      }
+    }
+    
+  }
+  
   /* STUDENT_END engine_process */
 }
 void engine_destroy(Engine *e) {
