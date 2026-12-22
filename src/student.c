@@ -12,8 +12,6 @@
 #include <time.h>
 #include <unistd.h>
 #include <math.h>
-/* Implement all marked TODO regions. Provided functions and signatures are
- * fixed. */
 int queue_init(Queue *q, size_t capacity) {
   /* STUDENT_BEGIN queue_init */
   memset(q, 0, sizeof *q);
@@ -148,7 +146,7 @@ int engine_init(Engine *e, Clock clock, void *arg) {
     }
   }
   
-  return 1;
+  return 0;
   /* STUDENT_END engine_init */
 }
 /* Caller holds the corresponding server lock. */
@@ -224,7 +222,7 @@ void engine_process(Engine *e, const Record *r) {
       audit_send(e->audit, &alert);
     }else {
       const char *name = alert.rule == 0 ? "ERROR" : "LOGIN";
-      printf("ALERT server=%d rule=%s time_ns=%lld\n", r->server, name, (long long)alert.time_ns);
+      printf("ALERT\tserver=%d\trule=%s\ttime_ns=%lld\n", r->server, name, (long long)alert.time_ns);
     }
     
   }
@@ -534,25 +532,269 @@ void children_join(Children *c) {
     /* STUDENT_END children_join */
 }
 /* Provided callback adapter; queue_push copies the temporary input record. */
-static int on_record(void *p, const Record *r) { return queue_push(p, r); }
+static int on_record(void *p, const Record *r) {
+    return queue_push((Queue *)p, r);
+}
 int run_project(int n, int workers, size_t capacity, int records,
                 unsigned delay, unsigned seed, unsigned work_us) {
-  /* STUDENT_BEGIN run_project */
-      sigset_t s;
-  sigemptyset(&s);
-  sigaddset(&s, SIGINT);
-  sigaddset(&s, SIGTERM);
-  sigprocmask(SIG_UNBLOCK, &s, NULL);  
-  
-  (void)n;
-  (void)workers;
-  (void)capacity;
-  (void)records;
-  (void)delay;
-  (void)seed;
-  (void)work_us;
-  (void)on_record;
-  fprintf(stderr, "TODO: implement run_project\n");
-  return 1;
-  /* STUDENT_END run_project */
+    /* STUDENT_BEGIN run_project */
+
+    Queue q;
+    Engine e;
+    Audit au;
+    Children ch;
+
+    memset(&au, 0, sizeof au);
+    memset(&ch, 0, sizeof ch);
+
+    int port = -1;
+    Input *in = NULL;
+
+    pthread_t th[64];
+    WorkerArgs wa[64];
+
+    int nw = 0;
+    int interrupted = 0;
+    int failed = 0;
+
+    int q_init_ok = 0;
+    int e_init_ok = 0;
+    int au_start_ok = 0;
+    int in_ok = 0;
+    int input_started = 0;
+
+    int64_t t0 = monotonic_ns(NULL);
+
+    if (n < 1 || n > MAX_SERVERS ||
+        workers < 1 || workers > 64 ||
+        capacity == 0) {
+        return 1;
+    }
+
+    sigset_t set;
+    sigemptyset(&set);
+    sigaddset(&set, SIGINT);
+    sigaddset(&set, SIGTERM);
+
+    if (pthread_sigmask(SIG_BLOCK, &set, NULL) != 0) {
+        return 1;
+    }
+
+    signal(SIGPIPE, SIG_IGN);
+
+    /* Initialize queue */
+    if (queue_init(&q, capacity) != 0) {
+        failed = 1;
+    } else {
+        q_init_ok = 1;
+    }
+
+    /* Initialize engine */
+    if (!failed) {
+        if (engine_init(&e, NULL, NULL) != 0) {
+            failed = 1;
+        } else {
+            e_init_ok = 1;
+        }
+    }
+
+    /* Start audit process */
+    if (!failed) {
+        if (audit_start(&au) != 0) {
+            failed = 1;
+        } else {
+            e.audit = &au;
+            au_start_ok = 1;
+        }
+    }
+
+    /* Open input */
+    if (!failed) {
+        in = input_open(n, &port);
+
+        if (in == NULL) {
+            failed = 1;
+        } else {
+            in_ok = 1;
+        }
+    }
+
+    /* Spawn producer processes */
+    if (!failed) {
+        if (children_spawn(&ch, n, port, records, delay, seed) != 0) {
+            failed = 1;
+        }
+    }
+
+    /* Create worker threads */
+    if (!failed) {
+        for (int i = 0; i < workers; i++) {
+
+            wa[i].engine = &e;
+            wa[i].queue = &q;
+            wa[i].delay_us = work_us;
+
+            int rc = pthread_create(&th[i], NULL, worker, &wa[i]);
+
+            if (rc != 0) {
+                failed = 1;
+                break;
+            }
+
+            nw++;
+        }
+    }
+
+    /* Start input thread */
+    if (!failed) {
+        if (input_start(in, on_record, &q) != 0) {
+            failed = 1;
+        } else {
+            input_started = 1;
+        }
+    }
+
+    /* Monitor processes and input */
+    if (!failed) {
+
+        fprintf(stderr, "READY\n");
+
+        struct timespec timeout;
+        timeout.tv_sec = 0;
+        timeout.tv_nsec = 100000000;
+
+        siginfo_t si;
+
+        while (!failed && !interrupted) {
+
+            int sig = sigtimedwait(&set, &si, &timeout);
+
+            if (sig == SIGINT || sig == SIGTERM) {
+                interrupted = 1;
+                break;
+            }
+
+            /* Check input errors */
+            if (input_failed(in)) {
+                failed = 1;
+                break;
+            }
+
+            /* Check audit errors */
+            if (atomic_load(&au.failed)) {
+                failed = 1;
+                break;
+            }
+
+            /* Check producer processes */
+            children_poll(&ch);
+
+            if (ch.failed) {
+                failed = 1;
+                break;
+            }
+
+            /* Check whether all children have exited */
+            int all_children_done = 1;
+
+            for (int i = 0; i < ch.n; i++) {
+                if (ch.pid[i] != 0) {
+                    all_children_done = 0;
+                    break;
+                }
+            }
+
+            /* Normal completion */
+            if (input_done(in) && all_children_done) {
+                break;
+            }
+        }
+    }
+
+    /* Stop processes on interruption or failure */
+    if (interrupted || failed) {
+
+        children_stop(&ch);
+
+        if (in_ok) {
+            stop_input(in);
+        }
+    }
+
+    /* Join input thread */
+    if (input_started) {
+        join_input(in);
+    }
+
+    /* Close queue */
+    if (q_init_ok) {
+        queue_close(&q);
+    }
+
+    /* Join workers */
+    for (int i = 0; i < nw; i++) {
+        pthread_join(th[i], NULL);
+    }
+
+    /* Join producer processes */
+    children_join(&ch);
+
+    if (ch.failed) {
+        failed = 1;
+    }
+
+    /* Finish audit process */
+    if (au_start_ok) {
+        if (audit_finish(&au) != 0) {
+            failed = 1;
+        }
+    }
+
+    /* Measure execution time */
+    double seconds =
+        (double)(monotonic_ns(NULL) - t0) / 1e9;
+
+    /* Measure CPU usage and memory */
+    struct rusage ru;
+    memset(&ru, 0, sizeof ru);
+
+    double cpu = 0.0;
+    long rss = 0;
+
+    if (getrusage(RUSAGE_SELF, &ru) == 0) {
+
+        cpu =
+            (double)ru.ru_utime.tv_sec +
+            (double)ru.ru_utime.tv_usec / 1e6 +
+            (double)ru.ru_stime.tv_sec +
+            (double)ru.ru_stime.tv_usec / 1e6;
+
+        rss = ru.ru_maxrss;
+
+    } else {
+        failed = 1;
+    }
+
+    /* Print summary before destroying resources */
+    if (q_init_ok && e_init_ok) {
+        print_summary(&q, &e, interrupted, failed,
+                      seconds, cpu, rss);
+    }
+
+    /* Free resources */
+    if (in_ok) {
+        input_free(in);
+    }
+
+    if (e_init_ok) {
+        engine_destroy(&e);
+    }
+
+    if (q_init_ok) {
+        queue_destroy(&q);
+    }
+
+    return failed ? 1 : 0;
+
+    /* STUDENT_END run_project */
 }
