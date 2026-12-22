@@ -561,7 +561,6 @@ int run_project(int n, int workers, size_t capacity, int records,
     int e_init_ok = 0;
     int au_start_ok = 0;
     int in_ok = 0;
-    int input_started = 0;
 
     int64_t t0 = monotonic_ns(NULL);
 
@@ -649,8 +648,6 @@ int run_project(int n, int workers, size_t capacity, int records,
     if (!failed) {
         if (input_start(in, on_record, &q) != 0) {
             failed = 1;
-        } else {
-            input_started = 1;
         }
     }
 
@@ -661,7 +658,7 @@ int run_project(int n, int workers, size_t capacity, int records,
 
         struct timespec timeout;
         timeout.tv_sec = 0;
-        timeout.tv_nsec = 100000000;
+        timeout.tv_nsec = 2000000;
 
         siginfo_t si;
 
@@ -722,10 +719,9 @@ int run_project(int n, int workers, size_t capacity, int records,
     }
 
     /* Join input thread */
-    if (input_started) {
+    if (in_ok) {
         join_input(in);
     }
-
     /* Close queue */
     if (q_init_ok) {
         queue_close(&q);
