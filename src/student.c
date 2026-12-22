@@ -134,7 +134,6 @@ void queue_destroy(Queue *q) {
 }
 int engine_init(Engine *e, Clock clock, void *arg) {
   /* STUDENT_BEGIN engine_init */
-  /* TODO: implement engine_init. See lab.h and README.md. */
   memset(e, 0, sizeof * e);
   e->clock = clock ? clock: monotonic_ns;
   e->clock_arg = arg;
@@ -184,7 +183,6 @@ static int rule_update(Rule *r, unsigned k, int64_t t) {
 }
 void engine_process(Engine *e, const Record *r) {
   /* STUDENT_BEGIN engine_process */
-  /* TODO: implement engine_process. See lab.h and README.md. */
   if (r->server > MAX_SERVERS || r->server < 1)
   {
     return;
@@ -225,12 +223,8 @@ void engine_process(Engine *e, const Record *r) {
     {
       audit_send(e->audit, &alert);
     }else {
-      if (alert.rule == 0)
-      {
-        printf("ALERT server=%d rule=ERROR time_ns=%d\n", r->server, alert.time_ns);
-      }else {
-        printf("ALERT server=%d rule=LOGIN time_ns=%lld\n", r->server, alert.time_ns);
-      }
+      const char *name = alert.rule == 0 ? "ERROR" : "LOGIN";
+      printf("ALERT server=%d rule=%s time_ns=%lld\n", r->server, name, (long long)alert.time_ns);
     }
     
   }
@@ -239,7 +233,6 @@ void engine_process(Engine *e, const Record *r) {
 }
 void engine_destroy(Engine *e) {
   /* STUDENT_BEGIN engine_destroy */
-  /* TODO: implement engine_destroy. See lab.h and README.md. */
   for (int i = 0; i < MAX_SERVERS; i++)
   {
     pthread_mutex_destroy(&e->lock[i]);
@@ -282,8 +275,18 @@ int audit_finish(Audit *a) {
 void *worker(void *p) {
   /* STUDENT_BEGIN worker */
   /* TODO: implement worker. See lab.h and README.md. */
-  (void)p;
+  WorkerArgs *w = (WorkerArgs *)p;
+  Record r;
+  while (queue_pop(w->queue, &r))
+  {
+    if (w->delay_us)
+    {
+      sleep_us(w->delay_us);
+    }
+    engine_process(w->engine, &r);
+  }
   return NULL;
+  
   /* STUDENT_END worker */
 }
 int children_spawn(Children *c, int n, int port, int records, unsigned delay,
